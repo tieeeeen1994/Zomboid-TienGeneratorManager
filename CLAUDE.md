@@ -16,9 +16,25 @@ Engine facts below were traced in the 42.21 jar (Vineflower; recipe in ZomboidFi
   generator registry (coords only), `resolve(x, y, z)`, device helpers, `recompute` (one pass over every running
   generator's reach: billing per generator, cut squares, rooms), `reassert` (every tick), requests.
 - `media/lua/server/TienGeneratorManager_Server.lua` (`if isClient() then return end`): power cuts and give-backs,
-  fridge unplugging, the per-second pass, `set` / `register` commands.
+  fridge unplugging, the per-second pass, `set` / `register` commands. The recompute + restore run as a job
+  (`TGM.serverPass` → `TGM.Jobs.Start("TienGeneratorManager.pass")`, 8 ms a tick on a server, 3 ms in single player
+  where it shares the frame): done in one go it stalled a server tick, and in single player hitched the game, every
+  game minute. `recompute` walks a snapshot of the running generators (registrations arrive mid-pass), clears
+  `dirty` at its start (a change made meanwhile gets the next pass), swaps `TGM.state` in at its end; the per-second
+  `cutAll` is skipped while a pass runs (the job cuts at its end).
+- `media/lua/shared/TienGeneratorManager_Jobs.lua`: the time-sliced job scheduler, a copy of ZomboidFixesB42's
+  (`TGM.Jobs`: Start, Step, IsRunning, Finish...); `Step` does nothing outside a job, so the clients' synchronous
+  passes call the same `recompute`.
 - `media/lua/client/TienGeneratorManager_Client.lua`: multiplayer client loop (cosmetic recompute + reassert for the Info
-  window), menu entry, replies, vanilla Info window override, world highlight + screen markers.
+  window), menu entry, replies, vanilla Info window override, world highlight + screen markers. The client's recompute
+  runs only while the Info window (`getRichText` with displayStats, every update) or a map window (`prerender`) calls
+  `TGM.wantState(genKey)`, and only over those generators' reach (`recompute(withNames, onlyKeys)`: their byGen
+  entries are exact, since a device is billed only to a generator that reaches it and `resolve` still weighs every
+  generator; cut / room tables then cover only those reaches): a pass walks ~11,600 squares per running generator
+  (range 20, vr 3) in one frame, and running it for every generator every 2 s plus each game minute stuttered a base
+  with a few generators every 2-4 s (2026-10-20). Squares are deduplicated by a number key and tested with
+  `hasDevice` before any list or string is built. The server still runs a full pass whenever dirty (every game minute
+  at least), as a job.
 - `media/lua/client/TienGeneratorManager_Range.lua`: Show range / Show devices (Generator submenu; replaces the
   Generator Range mod, workshop 3785933155). Range = WorldMarkers grid square markers with the mod's own
   `media/textures/highlights/tgm_fill.png`: `FBORenderWorldMarkers` draws a flat floor quad of `size * 0.69` tiles
@@ -108,5 +124,10 @@ Engine facts below were traced in the 42.21 jar (Vineflower; recipe in ZomboidFi
 ## Testing
 
 - `scratchpad/tgm_test/harness.lua` style: run shared + server files in luaj (`java -cp luaj.jar lua harness.lua <lua
-  dir>`) against mocked squares/generators/devices (30 checks on 2026-10-11).
+  dir>`) against mocked squares/generators/devices (30 checks on 2026-10-11). On 2026-10-21 a harness loaded the
+  HEAD and the new shared file side by side (600 devices, 3 overlapping generators, CutPower on) and checked: same
+  byGen totals, device squares, labels and cut squares; `recompute(…, onlyKeys)` per generator = its full-pass
+  entry; the pass as a job yielding every ~4 squares = the full pass, a `dirty` set mid-pass survives, a generator
+  registered mid-pass does no harm (7 checks). Mock clock: advance it a little per `getTimestampMs` call, or the
+  job's budget is spent before it runs.
 - Local dedicated server: `ProjectZomboidServer.bat` in the game folder.

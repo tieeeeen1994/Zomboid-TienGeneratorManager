@@ -759,6 +759,7 @@ end
 
 function Window:prerender()
     ISCollapsableWindow.prerender(self)
+    if TGM.wantState and isClient() then TGM.wantState(self.genKey) end
     local gen = self:liveGen()
     local status
     if not gen then
@@ -983,9 +984,8 @@ function Map.open(player, gen)
     local gx, gy, gz = square:getX(), square:getY(), square:getZ()
     TGM.registerGenerator(gen)
     TGM.requestRegister(player, gx, gy, gz)
-    if isClient() then TGM.recompute(true) end
-
     local key = TGM.key(gx, gy, gz)
+    if isClient() and TGM.wantState then TGM.wantState(key) end
     local existing = Map.windows[key]
     if existing then
         existing:addToUIManager()

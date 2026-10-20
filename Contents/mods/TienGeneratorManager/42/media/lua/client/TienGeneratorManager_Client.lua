@@ -34,16 +34,48 @@ end
 
 -- ---- update loop (multiplayer clients) ------------------------------------------------
 
+-- A pass walks every square of every running generator's reach (about 11,600 each at range
+-- 20 and 3 floors up and down) in one frame. Run every 2 s and on each game minute, it made a
+-- base with a few generators stutter every 2-4 s. Only the Info window and the map show its
+-- result on a client (the server bills), each for one generator, so it runs only while one
+-- of them asks for it (TGM.wantState(genKey), called from their draw code), only over the
+-- reach of the generators asked for, and at once when a new one is asked for.
 local lastPass = 0
 local PASS_MS = 2000
+local WANT_MS = 1000
+local wanted = {}   -- genKey -> getTimestampMs() of the last ask
+
+function TGM.wantState(genKey)
+    local now = getTimestampMs()
+    local last = wanted[genKey]
+    if not last or now - last > WANT_MS then TGM.dirty = true end
+    wanted[genKey] = now
+end
+
+--- The generators asked for in the last WANT_MS ({ [genKey] = true }), or nil.
+function TGM.wantedKeys()
+    local now = getTimestampMs()
+    local keys, any = {}, false
+    for key, at in pairs(wanted) do
+        if now - at <= WANT_MS then
+            keys[key] = true
+            any = true
+        else
+            wanted[key] = nil
+        end
+    end
+    return any and keys or nil
+end
 
 local function onTick()
     if not isClient() then return end
     TGM.reassert()
     local now = getTimestampMs()
+    local keys = TGM.wantedKeys()
+    if not keys then return end
     if TGM.dirty or now - lastPass >= PASS_MS then
         lastPass = now
-        TGM.recompute(true)
+        TGM.recompute(true, keys)
     end
 end
 
@@ -68,8 +100,12 @@ function TGM.onReply(command, args)
     if not isClient() then
         -- single player: the server pass already ran, names included
     else
-        TGM.recompute(true)
-        lastPass = getTimestampMs()
+        -- "applied" goes to every client; only one showing a result pays for a pass now
+        local keys = TGM.wantedKeys()
+        if keys then
+            TGM.recompute(true, keys)
+            lastPass = getTimestampMs()
+        end
     end
     if TGM.Map and TGM.Map.onReply then TGM.Map.onReply(command, args or {}) end
 end
@@ -123,6 +159,8 @@ local vanillaRichText = ISGeneratorInfoWindow.getRichText
 
 function ISGeneratorInfoWindow.getRichText(object, displayStats, ...)
     local square = displayStats and object:getSquare()
+    -- the open window calls this every update (ISGeneratorInfoWindow:update)
+    if square and isClient() then TGM.wantState(TGM.key(square:getX(), square:getY(), square:getZ())) end
     local info = square and TGM.state.byGen[TGM.key(square:getX(), square:getY(), square:getZ())]
     if not info or not object:isActivated() then
         return vanillaRichText(object, displayStats, ...)

@@ -255,14 +255,28 @@ end
 -- Recompute when something changed, give back what has power again, cut what has none.
 -- Switching changes what is drawn, so a pass that switched anything bills again in the next
 -- one (a second later).
+--
+-- The recompute walks every square of every running generator's reach (~11,600 each at range
+-- 20, 3 floors up and down) and ran once a game minute and after every change, in one go: a
+-- server tick stalled for it, and in single player (same thread as the frame) the game
+-- hitched every game minute. It runs as a job now (TGM.Jobs, a few ms a tick): the previous
+-- TGM.state stays in use until the new one is complete, restoring follows in the same job
+-- once it is, and a request made meanwhile (dirty, or force from a map change) starts another
+-- pass when this one ends. Cutting keeps running every second from the latest state.
+local PASS_JOB = "TienGeneratorManager.pass"
+
+local function passJob()
+    TGM.recompute(not isServer())
+    if restoreAll() then TGM.dirty = true end
+    if TGM.cutsPower() and cutAll() then TGM.dirty = true end
+end
+
 function TGM.serverPass(force)
-    local changed = false
-    if force or TGM.dirty then
-        TGM.recompute(not isServer())
-        changed = restoreAll()
+    if force then TGM.dirty = true end
+    if TGM.dirty and not TGM.Jobs.IsRunning(PASS_JOB) then
+        TGM.Jobs.Start(PASS_JOB, passJob)
     end
-    if TGM.cutsPower() and cutAll() then changed = true end
-    if changed then TGM.dirty = true end
+    if not TGM.Jobs.IsRunning(PASS_JOB) and TGM.cutsPower() and cutAll() then TGM.dirty = true end
 end
 
 -- ---- loop ----------------------------------------------------------------------------

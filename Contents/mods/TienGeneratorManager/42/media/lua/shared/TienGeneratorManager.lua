@@ -287,6 +287,15 @@ function TGM.isDevice(obj)
     return obj:couldBePoweredByGenerator() or TGM.isUnplugged(obj)
 end
 
+-- Whether a square holds any device, without building a list (most squares hold none).
+function TGM.hasDevice(square)
+    local objects = square:getObjects()
+    for i = 0, objects:size() - 1 do
+        if TGM.isDevice(objects:get(i)) then return true end
+    end
+    return false
+end
+
 function TGM.devicesOn(square)
     local out = {}
     local objects = square:getObjects()
@@ -379,40 +388,59 @@ end
 --                                             unpowered square
 TGM.state = TGM.state or { byGen = {}, cut = {}, roomPowered = {}, roomCut = {} }
 
-function TGM.recompute(withNames)
+-- onlyKeys (optional, { [genKey] = true }): scan only those generators' reach. Their byGen
+-- entries come out exact, since a device is only ever billed to a generator that reaches it
+-- and resolve() still weighs every generator; cut and the room tables then cover only those
+-- reaches, which is all a client shows (the server always passes nil).
+--
+-- The server runs it as a job (TGM.serverPass): Jobs.Step() yields once the tick's budget is
+-- spent, so the walk goes over a snapshot of the running generators (TGM.generators may get
+-- new keys meanwhile), TGM.state is swapped in only at the end, and dirty is cleared at the
+-- start, so a change made while it runs gets a pass of its own. Called outside a job (the
+-- clients' passes) Step does nothing and it runs straight through.
+function TGM.recompute(withNames, onlyKeys)
+    TGM.dirty = false
+    local step = TGM.Jobs and TGM.Jobs.Step or function() end
     local g = TGM.refreshGeom()
     local state = { byGen = {}, cut = {}, roomPowered = {}, roomCut = {} }
     local labels = {}
     local seen = {}
     local gone = {}
+    local running = {}
     for key, e in pairs(TGM.generators) do
         local gen, status = TGM.liveGenerator(e)
         if status == "gone" then
             gone[#gone + 1] = key
-        elseif gen and gen:isActivated() then
+        elseif gen and gen:isActivated() and (not onlyKeys or onlyKeys[key]) then
             state.byGen[key] = { total = TGM.BASE_DRAW, squares = 0, items = {} }
             labels[key] = {}
+            running[#running + 1] = e
         end
     end
     for i = 1, #gone do TGM.generators[gone[i]] = nil end
 
-    for key, e in pairs(TGM.generators) do
-        if state.byGen[key] then
+    for r = 1, #running do
+        local e = running[r]
+        do
             -- one tile past the circle and one floor above it: lights reached by the light rule
             local reach2 = (g.radius + 1.5) * (g.radius + 1.5)
             for z = math.max(-32, e.z - g.vr), math.min(31, e.z + g.vr + 1) do
                 for x = e.x - g.radius - 1, e.x + g.radius + 1 do
                     local dx = x - e.x
                     for y = e.y - g.radius - 1, e.y + g.radius + 1 do
+                        step()
                         local dy = y - e.y
                         if dx * dx + dy * dy <= reach2 then
-                            local sKey = TGM.key(x, y, z)
-                            if not seen[sKey] then
-                                seen[sKey] = true
+                            -- a number, not TGM.key: building a string for each of the
+                            -- ~11,600 squares of a reach was most of a pass's cost
+                            local nKey = ((z + 64) * 100000 + y) * 100000 + x
+                            if not seen[nKey] then
+                                seen[nKey] = true
                                 local square = getSquare(x, y, z)
-                                if square then
+                                if square and TGM.hasDevice(square) then
                                     local devices = TGM.devicesOn(square)
-                                    if #devices > 0 then
+                                    do
+                                    local sKey = TGM.key(x, y, z)
                                     local owners, counted = {}, {}
                                     for d = 1, #devices do
                                         local light = TGM.isLightSwitch(devices[d])
@@ -465,7 +493,6 @@ function TGM.recompute(withNames)
         end
     end
     TGM.state = state
-    TGM.dirty = false
     return state
 end
 
