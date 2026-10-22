@@ -149,6 +149,71 @@ function TGM.liveGenerator(e)
     return gen, "live"
 end
 
+-- ---- while a generator is unloaded (server and single player) -------------------------
+--
+-- The engine keeps powering squares from an unloaded generator (42.21): every chunk saves
+-- the positions of the running generators that reach it (IsoChunk generatorsTouchingThisChunk,
+-- written and read with the chunk) and drops one only once that generator's own square is
+-- loaded and it is off (checkForMissingGenerators, from IsoGenerator.chunkLoaded); an
+-- unloaded generator burns nothing, and the first update after its chunk loads drains every
+-- missed hour at once at whatever totalPowerUsing it has then (IsoGenerator.update). So each
+-- registry entry keeps the generator's last known state while it is loaded (noteLive:
+-- running, settings, fuel, billed rate, world hour), and while it is unloaded it is taken as
+-- still running with those settings (red squares stay cut, as the engine still powers them)
+-- until its fuel would have run out by the mod's billing; from then on it is out of fuel
+-- and the squares it still powers in the engine are cut like a real outage (awayState). The
+-- server sets its fuel to that estimate once it is loaded again (server file). The registry
+-- is the world's global mod data on the server and in single player (survives restarts, one
+-- per world); clients keep a plain table without these fields.
+TGM.STORE = "TienGeneratorManager_Generators"
+
+function TGM.worldHours()
+    return getGameTime():getWorldAgeHours()
+end
+
+function TGM.noteLive(e, gen)
+    e.active = gen:isActivated()
+    e.settings = TGM.settingsOf(gen)
+    e.fuel = gen:getFuel()
+    e.rate = gen:getTotalPowerUsing()    -- fuel an hour (raw draw x GeneratorFuelConsumption)
+    e.hour = TGM.worldHours()
+end
+
+-- Whole game hours the engine will drain on return: it drains once per hour change.
+function TGM.hoursAway(e)
+    local since = tonumber(e.hour)
+    if not since then return 0 end
+    return math.max(0, math.floor(TGM.worldHours()) - math.floor(since))
+end
+
+-- Fuel left by the mod's billing (nil when the entry has no record).
+function TGM.fuelLeft(e)
+    local fuel, rate = tonumber(e.fuel), tonumber(e.rate)
+    if not (fuel and rate) then return nil end
+    return fuel - math.max(0, rate) * TGM.hoursAway(e)
+end
+
+-- An unloaded generator: "running", "dry" (ran out while away) or nil (was off, or unknown).
+function TGM.awayState(e)
+    if e.active ~= true then return nil end
+    local left = TGM.fuelLeft(e)
+    if left and left <= 0 then return "dry" end
+    return "running"
+end
+
+-- Is any chunk (8x8) under an unloaded generator's reach loaded? One ground square per chunk
+-- (a loaded chunk has every square of floor 0), so a pass skips the reach of a generator
+-- whose whole area is away instead of looking up its ~11,600 squares.
+function TGM.anyLoadedNear(g, e)
+    local r = g.radius + 1
+    for cx = math.floor((e.x - r) / 8), math.floor((e.x + r) / 8) do
+        for cy = math.floor((e.y - r) / 8), math.floor((e.y + r) / 8) do
+            if getSquare(cx * 8, cy * 8, 0) then return true end
+        end
+    end
+    return false
+end
+
 function TGM.generatorAt(x, y, z)
     local square = getSquare(x, y, z)
     return square and square:getGenerator() or nil
@@ -168,8 +233,12 @@ end
 -- A square's own setting, else its floor's default (Connect all / Disconnect all on that
 -- floor), else auto. z: the key's floor, read from the key when not given.
 function TGM.settingAt(gen, key, z)
-    local t = TGM.settingsOf(gen)
-    if not t then return TGM.AUTO end
+    return TGM.settingIn(TGM.settingsOf(gen), key, z)
+end
+
+-- The same from a settings table (nil = nothing stored); an unloaded generator's last known one.
+function TGM.settingIn(t, key, z)
+    if type(t) ~= "table" then return TGM.AUTO end
     local s = t[key]
     if s == TGM.GREEN or s == TGM.RED or s == TGM.AUTO then return s end
     if not z then
@@ -234,7 +303,9 @@ end
 
 -- The generator entry powering a device on x, y, z (light = a light switch, see above);
 -- TGM.OFF when every running generator that reaches it has it red; nil when none reaches it
--- (or the square is on mains power): left to vanilla.
+-- (or the square is on mains power): left to vanilla. An unloaded generator counts with its
+-- last known settings while it would still have fuel; once it would have run dry, a square
+-- the engine still powers from it (and no running generator reaches) is TGM.OFF.
 function TGM.resolve(x, y, z, square, light)
     local g = TGM.geom()
     square = square or getSquare(x, y, z)
@@ -242,14 +313,26 @@ function TGM.resolve(x, y, z, square, light)
     local key = TGM.key(x, y, z)
     local cut = TGM.cutsPower()
     local green, greenD, auto, autoD
-    local reached = false
+    local reached, dry = false, false
     for _, e in pairs(TGM.generators) do
         if math.abs(x - e.x) <= g.radius + 1 and math.abs(y - e.y) <= g.radius + 1
                 and TGM.reaches(g, e.x, e.y, e.z, x, y, z, square, light) then
-            local gen = TGM.liveGenerator(e)
-            if gen and gen:isActivated() then
+            local gen, status = TGM.liveGenerator(e)
+            local running, settings = false, nil
+            if gen then
+                running = gen:isActivated()
+                settings = running and TGM.settingsOf(gen)
+            elseif status == "unloaded" then
+                local away = TGM.awayState(e)
+                if away == "running" then
+                    running, settings = true, e.settings
+                elseif away == "dry" then
+                    dry = true
+                end
+            end
+            if running then
                 reached = true
-                local setting = TGM.settingAt(gen, key, z)
+                local setting = TGM.settingIn(settings, key, z)
                 if setting == TGM.RED and not cut then setting = TGM.AUTO end
                 local dx, dy = x - e.x, y - e.y
                 local d = dx * dx + dy * dy
@@ -264,6 +347,7 @@ function TGM.resolve(x, y, z, square, light)
     if green then return green end
     if auto then return auto end
     if reached then return TGM.OFF end
+    if dry and cut and square and square:haveElectricity() then return TGM.OFF end
     return nil
 end
 
@@ -414,6 +498,10 @@ function TGM.recompute(withNames, onlyKeys)
         elseif gen and gen:isActivated() and (not onlyKeys or onlyKeys[key]) then
             state.byGen[key] = { total = TGM.BASE_DRAW, squares = 0, items = {} }
             labels[key] = {}
+            running[#running + 1] = e
+        elseif status == "unloaded" and TGM.awayState(e) and not onlyKeys and TGM.anyLoadedNear(g, e) then
+            -- still powering in the engine (or out of fuel by now): its loaded squares are
+            -- walked for cuts, nothing is billed (an unloaded generator burns nothing)
             running[#running + 1] = e
         end
     end

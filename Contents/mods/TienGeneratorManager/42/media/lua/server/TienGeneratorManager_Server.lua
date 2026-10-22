@@ -32,9 +32,13 @@
     Fuel: TGM.recompute bills every device square to the generator powering it and TGM.reassert
     puts that back on each generator every tick (only the server drains:
     IsoGenerator.update returns early on clients). A generator first updated after its
-    chunk loads drains the hours it missed at the engine's own geometric value; devices on
-    cut squares are really off by then, so only shared squares are over-billed for that
-    catch-up.
+    chunk loads drains the hours it missed at once, at the engine's own geometric value; a
+    couple of seconds later settleReturn sets its fuel to what the mod's billing leaves
+    (and stops it if that ran out, or starts it again if only the engine's rate did).
+
+    Unloaded generators (see the shared file): the engine keeps powering their squares, so
+    the registry keeps each one's last known state and the passes treat it as running with
+    those settings until its fuel would have run out, then cut what it still powers.
 --]]
 
 require "TienGeneratorManager"
@@ -285,9 +289,49 @@ local lastSecond = 0
 local lastActive = {}
 local failed = false
 
+-- A generator loaded again after being away: the engine has drained the missed hours at its
+-- own geometric rate (or stopped it when that ran it dry). Its fuel is set to what the mod's
+-- billing leaves instead; out of fuel by that = stopped, as it would have been; stopped by
+-- the engine's rate alone (fuel 0, not broken) while the billing leaves fuel = running again.
+local function settleReturn(e, gen)
+    local left = e.active == true and TGM.fuelLeft(e)
+    if not left then return end
+    local fuel = math.min(math.max(left, 0), 10)
+    if gen:isActivated() then
+        if left <= 0 then
+            gen:setFuel(0)
+            gen:setActivated(false)
+            TGM.log(string.format("the generator at %s ran out of fuel while unloaded", e.key))
+        elseif math.abs(gen:getFuel() - fuel) > 0.0001 then
+            gen:setFuel(fuel)
+        end
+    elseif left > 0 and gen:getFuel() <= 0 and gen:getCondition() > 0 then
+        gen:setFuel(fuel)
+        gen:setActivated(true)
+    end
+    TGM.dirty = true
+end
+
+-- The engine's own catch-up runs in the generator's first update after its chunk loads, so
+-- the fuel is settled once it has been loaded for SETTLE_SECONDS; until then its record from
+-- before it went away is kept.
+local SETTLE_SECONDS = 2
+
 local function everySecond()
     for key, e in pairs(TGM.generators) do
         local gen = TGM.liveGenerator(e)
+        if gen then
+            if e.away then
+                e.settle = (tonumber(e.settle) or 0) + 1
+                if e.settle >= SETTLE_SECONDS then
+                    settleReturn(e, gen)
+                    e.away, e.settle = nil, nil
+                end
+            end
+            if not e.away then TGM.noteLive(e, gen) end
+        elseif e.hour then
+            e.away, e.settle = true, nil
+        end
         local active = gen ~= nil and gen:isActivated()
         if lastActive[key] ~= active then
             lastActive[key] = active
@@ -296,6 +340,27 @@ local function everySecond()
     end
     TGM.serverPass(false)
 end
+
+-- One registry per world, kept in its global mod data (entries keep each generator's last
+-- known state, see the shared file). In single player Lua is not always reloaded between
+-- games, so everything per world starts again here.
+local function onInitGlobalModData()
+    local store = ModData.getOrCreate(TGM.STORE)
+    for key, e in pairs(store) do
+        if type(e) ~= "table" or not (tonumber(e.x) and tonumber(e.y) and tonumber(e.z)) then
+            store[key] = nil
+        else
+            e.key = key
+        end
+    end
+    TGM.generators = store
+    TGM.marked = {}
+    TGM.state = { byGen = {}, cut = {}, roomPowered = {}, roomCut = {} }
+    TGM.dirty = true
+    lastActive = {}
+end
+
+Events.OnInitGlobalModData.Add(onInitGlobalModData)
 
 local function onTick()
     if failed then return end

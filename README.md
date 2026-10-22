@@ -44,6 +44,10 @@ that away from one square. So a blackout is imitated:
 - Fuel pumps cannot be switched off. Radios and TVs on batteries are left alone.
 - Switching happens on the server where the area is loaded; devices in an area nobody is near are switched when it
   loads again.
+- **Generators far away keep their wiring.** In vanilla a generator in an area nobody is near keeps powering what it
+  reaches near you, without burning fuel. The mod keeps its connected and disconnected squares while it is away, works
+  out its fuel by what it powers, and once that would have run out its squares go dark. When it loads again its fuel
+  is set to what it would have burnt (and it is stopped if it ran dry).
 
 ## Adding it to a running save or server
 

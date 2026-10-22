@@ -54,6 +54,31 @@ Engine facts below were traced in the 42.21 jar (Vineflower; recipe in ZomboidFi
   `settingAt(gen, key, z)` = own setting, else the floor's default, else auto.
 - Sandbox: `CutPower` (off = red counts as auto, cut devices come back: for uninstalling), `UnplugFridges`.
 
+## Unloaded generators (2026-10-22)
+
+- The engine keeps powering squares from an unloaded generator: each chunk saves `generatorsTouchingThisChunk`
+  (generator positions, written and read with the chunk) and `checkForMissingGenerators` (from
+  `IsoGenerator.chunkLoaded`) drops a position only once that generator's square is loaded and it is off;
+  `removeFromWorld` touches no list. An unloaded generator burns nothing; its first update after loading drains every
+  missed hour at once at the `totalPowerUsing` it has then (restored from modData `totalPowerDraw` at load, then
+  recomputed geometrically), stopping it at fuel 0 or condition 0. `lastHour` is private (no getter).
+- Before this the mod counted only loaded generators, so with the generator unloaded and its devices loaded (a player
+  at the edge of the loaded area) red squares were given back while the engine still powered them, and the registry
+  was lost on restart and kept across worlds in single player.
+- Now the registry is the world's global mod data (`TGM.STORE`, server and single player, reset per world in
+  `OnInitGlobalModData`); each entry keeps the last known `active`, `settings` (the generator's own table), `fuel`,
+  `rate` (`getTotalPowerUsing()`, fuel an hour) and `hour` (`TGM.noteLive`, every second while loaded). Unloaded:
+  `TGM.awayState` = running (counted in `resolve` with its stored settings) until `TGM.fuelLeft` (whole hours, as the
+  engine drains) reaches 0, then dry: a square the engine still powers (`haveElectricity`) and no running generator
+  reaches resolves `OFF` and is cut like an outage. Passes walk an unloaded generator only when a chunk of its reach is
+  loaded (`TGM.anyLoadedNear`, one floor-0 square per chunk). Back loaded for 2 s (`SETTLE_SECONDS`, after the engine's
+  catch-up): `settleReturn` sets the billed fuel, stops it if that ran out, starts it again if only the engine's rate
+  ran it dry (fuel 0, condition > 0). Clients' registries carry none of this (their passes feed the windows only).
+- Harness (2026-10-22, lupa / Lua 5.5): `scratchpad/tgm_away/harness.lua` runs the shared, Jobs and server files
+  against mocked squares, a generator and a stove (red cut and kept cut while away, green kept on, dry after the
+  billed hours, settle stops / corrects / restarts, registry back after a restart, empty in a new world): 21 checks;
+  the previous HEAD fails the "kept cut while away" one.
+
 ## Power is per square and cannot be removed
 
 - `IsoGridSquare.haveElectricity()` = not (exterior and !AllowExteriorGenerator) and
