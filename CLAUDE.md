@@ -7,8 +7,8 @@ that has it yellow; if every running generator in reach has it red it is unpower
 reaches are left to vanilla. Ties by coordinates. Replaces Nick's Generator Manager (workshop 3794099205,
 `incompatible=\NicksGeneratorManager`): both would fight over `setTotalPowerUsing`.
 
-Engine facts below were traced in the 42.21 jar (Vineflower; recipe in ZomboidFixesB42's CLAUDE.md and the
-`pz-java-decompile-workflow` memory). Line numbers are approximate and shift between builds.
+Engine facts below were traced in the 42.21 jar (Vineflower). Decompiles and tools: the modding hub `D:\Zomboid`
+(its README.md; `D:\Zomboid\<version>\src`). Line numbers are approximate and shift between builds.
 
 ## Files
 
