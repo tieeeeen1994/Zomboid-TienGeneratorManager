@@ -10,6 +10,12 @@ reaches are left to vanilla. Ties by coordinates. Replaces Nick's Generator Mana
 Engine facts below were traced in the 42.21 jar (Vineflower). Decompiles and tools: the modding hub `D:\Zomboid`
 (its README.md; `D:\Zomboid\<version>\src`). Line numbers are approximate and shift between builds.
 
+## Version folders (2026-12-11)
+
+`42` (runs on 42.22) and `42.23` (a full copy; the game loads the highest folder <= its version, folders never
+merge). Every fix goes into both; once 42.23 is stable, `42` stays as it is and work goes on in `42.23` only. The only
+difference so far is how fridges are unplugged (below, "Fridges on 42.23").
+
 ## Files
 
 - `media/lua/shared/TienGeneratorManager.lua`: settings in the generator's modData (`TGM = { ["x,y,z"] = "g" | "r" }`),
@@ -129,6 +135,23 @@ Engine facts below were traced in the 42.21 jar (Vineflower). Decompiles and too
   `IsoObject.loadChange`). `transmitCompleteItemToClients` would send AddItemToMap (a second copy), not that.
   Loot window: `IGUI_ContainerTitle_<type>` and `ContainerButtonIcons[type]`.
 - A mod removed while fridges are unplugged leaves plain containers: turn CutPower off and visit the bases first.
+
+## Fridges on 42.23 (traced in 42.23.0-RC4, 2026-12-11; the `42.23` folder)
+
+- Vanilla has a plug: `IsoObject.setIsUnplugged(b)` (`@UsedFromLua`; Plug In / Unplug world menu for any `canUnplug()`
+  object = one with a fridge or freezer container, `ISPlugUnplugAction:complete` on the server). It calls
+  `IsoGenerator.updateGenerator(square)` and `sync()` (also every part of a multi-tile object); `syncIsoObjectSend`
+  carries the flag for `canUnplug` objects and clients apply it and fire `OnContainerUpdate`. Saved in
+  `IsoObject.save` (bits flag 16384). Effects: `checkObjectPowered()` false (so `ItemContainer.isPowered`,
+  `getTemperature` 1.0, no freezing), `Food.updateAge` (~768) skips the fridge factor and the shutoff branch,
+  `getGeneratorPowerConsumption()` 0, `IsoGenerator` skips it (~319); the loot window adds "Unplugged" to the title.
+- So the `42.23` server unplugs with it and marks its own (modData `TGM_unplugged`); a player's own Unplug has no mark
+  and is never plugged back; a player plugging in a marked fridge on a cut square is unplugged again by the next
+  `cutAll` (every second), like any switched device. Fridges with the 42.22 type swap (`TGM_types`) get their types
+  back when their square is seen (`onSquareLoaded` marks it), and the real plug at once if still cut.
+- Harness (lupa, `scratchpad/tgm_unplug/harness.lua` on the second Windows PC): real shared, Jobs and server files,
+  one fridge square, `resolveDevice` forced: cut / player plug-in undone / power back, player's own unplug kept, old
+  swap converted (cut) and restored (powered), UnplugFridges off: 12 checks; the `42` folder fails the first.
 
 ## Highlights
 

@@ -34,9 +34,11 @@ that away from one square. So a blackout is imitated:
 
 - **Devices are switched off, not cut off.** Switching one back on on a disconnected square works for a moment, then it
   switches off again within a second. The mod remembers it was wanted on and switches it on once the square has power.
-- **Fridges and freezers have no switch**, so they are unplugged by turning their shelves into a plain container
-  (Fridge (no power) / Freezer (no power) in the loot window): food spoils at the normal rate, frozen food thaws. They
-  become fridges again when the square has power. While unplugged, other mods that look for fridges do not see them.
+- **Fridges and freezers are unplugged.** From Build 42.23 the mod uses the game's own plug (the loot window shows
+  them as Unplugged): food spoils at the normal rate, frozen food thaws, and they are plugged in again when the square
+  has power. Plugging one in by hand on a disconnected square only lasts a second; fridges you unplugged yourself are
+  left alone. Build 42.22 has no plug, so there the shelves become a plain container (Fridge (no power) / Freezer (no
+  power)), which other mods looking for fridges do not see; on 42.23 such fridges turn back into fridges by themselves.
   The sandbox option Unplug fridges and freezers turns this off.
 - **Ceiling lights belong to a whole room**: a room stays lit while any of its light switches is on a powered square,
   and goes dark only when all of them are disconnected. Lamps follow their own square. Lights also take power from the squares right next to them (as in vanilla), so the
@@ -57,7 +59,8 @@ that away from one square. So a blackout is imitated:
   needed any more.
 - **Removing it:** untick both sandbox options and visit every base once (switched-off devices come back on, unplugged
   fridges become fridges again), then remove the mod. Without that, switched-off devices stay off until switched on by
-  hand, and unplugged fridges stay plain containers for good (their food is kept).
+  hand, and unplugged fridges stay unplugged until plugged in by hand (on 42.22: plain containers for good, their
+  food is kept).
 
 Build 42. Install on the server and every client.
 
