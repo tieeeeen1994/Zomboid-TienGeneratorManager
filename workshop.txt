@@ -34,5 +34,7 @@ description=
 description=Inspired by [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3794099205]Nick's Generator Manager[/url], which first let players choose which generator pays for each device.
 description=
 description=Build 42 only. Must be installed on the server and on every client.
+description=
+description=[url=https://ko-fi.com/tieeeeen1994][img]https://i.imgur.com/30OK0zE.png[/img][/url]
 tags=Build 42;Interface;Multiplayer
 visibility=public
