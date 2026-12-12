@@ -4,6 +4,6 @@ description=Wire your generators: a top-down map of each generator's reach where
 author=Tien
 icon=icon.png
 poster=poster.png
-modversion=1.0.0
+modversion=1.1.0
 category=QoL
 incompatible=\NicksGeneratorManager

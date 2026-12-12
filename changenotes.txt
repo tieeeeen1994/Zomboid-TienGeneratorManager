@@ -1,0 +1,4 @@
+1.1.0
+
+- Build 42.23: fridges and freezers on a disconnected square are unplugged with the game's own plug (the loot window shows them as Unplugged) and plugged in again when the square has power. Fridges you unplugged yourself are left alone. Fridges this mod turned into plain containers on 42.22 turn back into fridges by themselves.
+- Build 42.22 works as before.
