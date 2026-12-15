@@ -13,7 +13,7 @@ Engine facts below were traced in the 42.21 jar (Vineflower). Decompiles and too
 ## Version folders (2026-12-11)
 
 `42` (runs on 42.22) and `42.23` (a full copy; the game loads the highest folder <= its version, folders never
-merge). Every fix goes into both; once 42.23 is stable, `42` stays as it is and work goes on in `42.23` only. The only
+merge). 42.23 is stable since 2026-12-14: `42` is frozen and all work goes into `42.23` only (user, 2026-12-15). The only
 difference so far is how fridges are unplugged (below, "Fridges on 42.23").
 
 ## Files
